@@ -2,6 +2,16 @@ use image::imageops::FilterType;
 
 pub static VERSION: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
+/// Hard ceiling on input size in pixels (width × height), regardless of what
+/// a request asks for. A full-size RGBA8 decode costs 4 bytes per pixel, so
+/// 2^29 pixels caps the decode buffer at 2GiB — leaving headroom under the
+/// 4GiB wasm32 address space.
+pub const MAX_INPUT_PIXELS: u64 = 1 << 29;
+
+fn default_max_input_pixels() -> u64 {
+    MAX_INPUT_PIXELS
+}
+
 #[derive(Serialize, Debug)]
 pub struct ImageInfo {
     pub format: String,
@@ -28,6 +38,15 @@ pub struct ResizeRequest {
     pub jpeg_quality: u8,
 
     pub support_animation: bool,
+
+    #[serde(default = "default_max_input_pixels")]
+    pub max_input_pixels: u64,
+}
+
+impl ResizeRequest {
+    pub fn pixel_limit(&self) -> u64 {
+        self.max_input_pixels.min(MAX_INPUT_PIXELS)
+    }
 }
 
 #[derive(Deserialize, Serialize)]

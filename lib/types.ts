@@ -33,6 +33,23 @@ export enum OutputFormat {
   Auto = 'Auto',
 }
 
+/**
+ * Hard ceiling on input size in pixels (width × height) enforced in Rust
+ * (2^29). Requests asking for more are clamped to this value.
+ */
+export const MAX_INPUT_PIXELS = 2 ** 29;
+
+/**
+ * Default cap on input size in pixels (width × height): 16384 × 16384.
+ * Inputs declaring more pixels are rejected with an `InputTooLarge` error
+ * before any pixel data is decoded.
+ *
+ * Decoding costs roughly 4 bytes per pixel (up to 8 for 16-bit sources), so
+ * this default implies up to ~1GiB of decode buffer. Workers provisioned with
+ * less memory should pass a smaller `max_input_pixels` in their requests.
+ */
+export const DEFAULT_MAX_INPUT_PIXELS = 2 ** 28;
+
 export interface ResizeRequest {
   resize_op: ResizeOp;
   input: ArrayBufferLike;
@@ -44,6 +61,7 @@ export interface ResizeRequest {
   output_format: OutputFormat;
   jpeg_quality: number;
   support_animation: boolean;
+  max_input_pixels?: number;
 }
 
 export interface ResizeResult {
@@ -69,6 +87,7 @@ export const defaultOptions = Object.freeze({
     resize_op: ResizeOp.Fit,
     output_format: OutputFormat.Auto,
     support_animation: false,
+    max_input_pixels: DEFAULT_MAX_INPUT_PIXELS,
   }
 );
 

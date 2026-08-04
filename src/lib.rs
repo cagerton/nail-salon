@@ -14,7 +14,7 @@ mod errors;
 mod giflib;
 mod utils;
 
-use errors::MultiErr;
+use errors::{InputTooLargeError, MultiErr};
 use utils::*;
 
 #[wasm_bindgen]
@@ -71,6 +71,24 @@ pub fn resize_animation(val: JsValue) -> Result<JsValue, JsValue> {
     }
 }
 
+/// Rejects inputs whose header dimensions exceed `limit_pixels`, before any
+/// pixel data is decoded or allocated.
+fn check_input_size(input: &[u8], limit_pixels: u64) -> Result<(), MultiErr> {
+    let (width, height) = image::io::Reader::new(Cursor::new(input))
+        .with_guessed_format()
+        .unwrap()
+        .into_dimensions()?;
+
+    if u64::from(width) * u64::from(height) <= limit_pixels {
+        return Ok(());
+    }
+    Err(InputTooLargeError {
+        width,
+        height,
+        limit_pixels,
+    })?
+}
+
 fn get_orientation(input: &[u8]) -> Result<u32, exif::Error> {
     let data = exif::Reader::new().read_from_container(&mut Cursor::new(&input))?;
     match data.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {
@@ -81,6 +99,7 @@ fn get_orientation(input: &[u8]) -> Result<u32, exif::Error> {
 
 fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
     let in_fmt = image::guess_format(&request.input)?;
+    check_input_size(&request.input, request.pixel_limit())?;
 
     if request.support_animation
         && in_fmt == ImageFormat::Gif
@@ -202,7 +221,7 @@ fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
 #[wasm_bindgen(skip_typescript)]
 pub fn image_info(input: &[u8]) -> Result<JsValue, JsValue> {
     match _image_info(input) {
-        Ok(result) => Ok(JsValue::from_serde(&result).unwrap()),
+        Ok(result) => Ok(serde_wasm_bindgen::to_value(&result)?),
         Err(err) => Err(err.into()),
     }
 }
@@ -352,6 +371,7 @@ mod tests {
             scale_filter: image::imageops::CatmullRom,
             output_format: OutputFormat::PNG,
             support_animation: false,
+            max_input_pixels: MAX_INPUT_PIXELS,
         })
         .unwrap();
 
@@ -361,5 +381,59 @@ mod tests {
         assert_eq!(info.height, 64);
         assert_eq!(info.width, 64);
         assert_eq!(info.animated, false);
+    }
+
+    /// A 100x100 (10,000 pixel) black JPEG.
+    fn small_jpg() -> Vec<u8> {
+        let img = ImageBuffer::from_pixel(100, 100, Rgba::<u8>([0, 0, 0, 255]));
+        let img = DynamicImage::ImageRgba8(img);
+        let mut raw_jpg = vec![];
+        img.write_to(&mut raw_jpg, ImageOutputFormat::Jpeg(80))
+            .unwrap();
+        raw_jpg
+    }
+
+    fn limited_request(input: Vec<u8>, jpeg_scaling: bool, max_input_pixels: u64) -> ResizeRequest {
+        ResizeRequest {
+            input,
+            resize_op: ResizeType::Fit,
+            target_h: 64,
+            target_w: 64,
+            down_only: true,
+            jpeg_quality: 80,
+            jpeg_scaling,
+            scale_filter: image::imageops::CatmullRom,
+            output_format: OutputFormat::Auto,
+            support_animation: true,
+            max_input_pixels,
+        }
+    }
+
+    #[test]
+    fn test_max_input_pixels() {
+        for jpeg_scaling in [false, true] {
+            // One pixel under the input size fails before decoding
+            let res = _convert(limited_request(small_jpg(), jpeg_scaling, 9_999));
+            let err = format!("{:?}", res.err().expect("should exceed pixel limit"));
+            assert!(err.contains("InputTooLarge"), "unexpected error: {}", err);
+            assert!(
+                err.contains("limit_pixels: 9999"),
+                "unexpected error: {}",
+                err
+            );
+
+            // Exactly the input size succeeds
+            let res = _convert(limited_request(small_jpg(), jpeg_scaling, 10_000));
+            assert!(res.is_ok());
+        }
+    }
+
+    #[test]
+    fn test_pixel_limit_clamped_to_hard_cap() {
+        let req = limited_request(vec![], false, u64::MAX);
+        assert_eq!(req.pixel_limit(), MAX_INPUT_PIXELS);
+
+        let req = limited_request(vec![], false, 1234);
+        assert_eq!(req.pixel_limit(), 1234);
     }
 }
