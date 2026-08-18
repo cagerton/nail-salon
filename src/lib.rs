@@ -7,8 +7,8 @@ use image::{
 use num_rational::Ratio;
 use std::convert::TryFrom;
 use std::io::Cursor;
-use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::*;
 
 mod errors;
 mod giflib;
@@ -40,7 +40,7 @@ export function image_info(input: Uint8Array): ImageInfo;
 /**
  * NailSalon version
  */
-export function version(): String;
+export function version(): string;
 
 // Expose type exports for deferred loading
 interface ExposedFunctions {
@@ -53,6 +53,7 @@ export type {ExposedFunctions};
 
 #[wasm_bindgen(skip_typescript)]
 pub fn convert(val: JsValue) -> Result<JsValue, JsValue> {
+    console_error_panic_hook::set_once();
     let parsed: ResizeRequest = serde_wasm_bindgen::from_value(val)?;
 
     match _convert(parsed) {
@@ -63,6 +64,8 @@ pub fn convert(val: JsValue) -> Result<JsValue, JsValue> {
 
 #[wasm_bindgen(skip_typescript)]
 pub fn resize_animation(val: JsValue) -> Result<JsValue, JsValue> {
+    console_error_panic_hook::set_once();
+
     let parsed: ResizeRequest = serde_wasm_bindgen::from_value(val)?;
 
     match giflib::resize_animation(parsed) {
@@ -72,6 +75,8 @@ pub fn resize_animation(val: JsValue) -> Result<JsValue, JsValue> {
 }
 
 fn get_orientation(input: &[u8]) -> Result<u32, exif::Error> {
+    console_error_panic_hook::set_once();
+
     let data = exif::Reader::new().read_from_container(&mut Cursor::new(&input))?;
     match data.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {
         Some(res) => Ok(res.value.get_uint(0).unwrap_or(0)),
@@ -106,6 +111,7 @@ fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
 
     let img = if in_fmt == image::ImageFormat::Jpeg && request.jpeg_scaling {
         let mut decoder = JpegDecoder::new(Cursor::new(&request.input))?;
+        decoder.set_limits(request.limits())?;
 
         // Setup DCT scaling. Use a larger size than needed since we still need to resize.
         let (w, h) = decoder.dimensions();
@@ -117,11 +123,13 @@ fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
             cover,
             true,
         );
-        decoder.scale(u16::try_from(req_w)?, u16::try_from(req_h).unwrap())?;
+        decoder.scale(u16::try_from(req_w)?, u16::try_from(req_h)?)?;
 
         DynamicImage::from_decoder(decoder)?
     } else {
-        image::load_from_memory(&request.input)?
+        let mut reader = image::io::Reader::with_format(Cursor::new(&request.input), in_fmt);
+        reader.limits(request.limits());
+        reader.decode()?
     };
 
     let (orig_w, orig_h) = (img.width(), img.height());
@@ -139,7 +147,7 @@ fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
                 cover,
                 request.down_only,
             );
-            img.resize_exact(resized_w as u32, resized_h as u32, request.scale_filter)
+            img.resize_exact(resized_w, resized_h, request.scale_filter)
             // img.thumbnail_exact(resized_w, resized_h) //, request.scale_filter)
         }
     };
@@ -177,32 +185,32 @@ fn _convert(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
 
     // Normalize pixel format prior to encoding
     // 16 bit depth is unsupported for JPEG, buggy with the PNG encoder
-    // BGR is unsupported by the PNG encoder.
     let thumb = match thumb.color() {
         ColorType::L16 => DynamicImage::ImageLuma8(thumb.into_luma8()),
         ColorType::La16 => DynamicImage::ImageLumaA8(thumb.into_luma_alpha8()),
-        ColorType::Rgb16 | ColorType::Bgr8 => DynamicImage::ImageRgb8(thumb.into_rgb8()),
-        ColorType::Rgba16 | ColorType::Bgra8 => DynamicImage::ImageRgba8(thumb.into_rgba8()),
+        ColorType::Rgb16 => DynamicImage::ImageRgb8(thumb.into_rgb8()),
+        ColorType::Rgba16 => DynamicImage::ImageRgba8(thumb.into_rgba8()),
         _ => thumb,
     };
 
     let mut out: Vec<u8> = Vec::new();
-    thumb.write_to(&mut out, output_fmt)?;
+    let mut cursor = Cursor::new(&mut out);
+    thumb.write_to(&mut cursor, output_fmt)?;
 
     let (w, h) = thumb.dimensions();
     Ok(ResizeResult {
         format: fmt_name.into(),
         output: out,
         version: VERSION.into(),
-        w: u16::try_from(w).unwrap(),
-        h: u16::try_from(h).unwrap(),
+        w: u16::try_from(w)?,
+        h: u16::try_from(h)?,
     })
 }
 
 #[wasm_bindgen(skip_typescript)]
 pub fn image_info(input: &[u8]) -> Result<JsValue, JsValue> {
     match _image_info(input) {
-        Ok(result) => Ok(JsValue::from_serde(&result).unwrap()),
+        Ok(result) => Ok(serde_wasm_bindgen::to_value(&result)?),
         Err(err) => Err(err.into()),
     }
 }
@@ -219,7 +227,7 @@ pub fn _image_info(input: &[u8]) -> Result<ImageInfo, MultiErr> {
                 width: 0,
                 height: 0,
                 animated: false,
-            })
+            });
         }
         Some(fmt) => fmt,
     };
@@ -247,8 +255,11 @@ pub fn _image_info(input: &[u8]) -> Result<ImageInfo, MultiErr> {
 /// TODO: confirm that multiple frames aren't commonly used for other purposes.
 fn is_animated_gif(input: &[u8]) -> Result<bool, gif::DecodingError> {
     let mut d = gif::Decoder::new(Cursor::new(&input))?;
+
+    // gif::Decoder::build().set_memory_limit(gif::MemoryLimit::Bytes(50000000))
+
     d.next_frame_info()?;
-    Ok(matches!(d.next_frame_info()?, Some(_)))
+    Ok(d.next_frame_info()?.is_some())
 }
 
 pub fn scale_dimensions(
@@ -330,7 +341,9 @@ mod tests {
         let img = ImageBuffer::from_pixel(100, 100, Rgba::<u8>([0, 0, 0, 255]));
         let img = DynamicImage::ImageRgba8(img);
         let mut raw_jpg = vec![];
-        img.write_to(&mut raw_jpg, ImageOutputFormat::Jpeg(80))
+
+        let mut cursor = Cursor::new(&mut raw_jpg);
+        img.write_to(&mut cursor, ImageOutputFormat::Jpeg(80))
             .unwrap();
 
         // Read the JPEG
@@ -352,6 +365,8 @@ mod tests {
             scale_filter: image::imageops::CatmullRom,
             output_format: OutputFormat::PNG,
             support_animation: false,
+            max_image_w: None,
+            max_image_h: None,
         })
         .unwrap();
 

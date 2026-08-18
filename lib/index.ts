@@ -22,23 +22,26 @@ export function version() {
   return cachedModule.version();
 }
 
-export function image_info(input: Uint8Array): ImageInfo {
+export function image_info(input: ArrayBufferLike | Uint8Array): ImageInfo {
   if (!cachedModule)
     cachedModule = require('../wasm/nail_salon');
 
-  return cachedModule.image_info(input);
+  // The input needs to be a Uint8Array here (ArrayBufferLike is okay for the other calls where a JSValue serde is used)
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+
+  return cachedModule.image_info(bytes);
 }
 
 /**
  * @deprecated use convert instead
  */
 export function scale_and_orient(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   target_w: number,
   target_h: number,
   cover: boolean,
   down_only: boolean,
-): ArrayBufferLike {
+): Uint8Array {
   const res = convert({
     input,
     target_h,

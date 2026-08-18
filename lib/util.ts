@@ -1,11 +1,11 @@
 import {EventEmitter, once} from "events";
 import assert from "assert";
 
-export interface SpecificEmitter<Label extends string | symbol, MsgType extends any[]> extends EventEmitter {
+export interface SpecificEmitter<Label extends string | symbol, MsgType extends any[]> {
   on(event: Label, listener: (...msg: MsgType) => void): this;
 }
 
-type EventArgs<T extends EventEmitter, Label extends string | symbol> =
+type EventArgs<T, Label extends string | symbol> =
   T extends SpecificEmitter<Label, infer U> ? U : never;
 
 /**

@@ -7,13 +7,14 @@
   "license": "Apache-2.0",
   "repository": "github:cagerton/nail-salon",
   "homepage": "https://github.com/cagerton/nail-salon#readme",
-  "version": "0.2.12",
+  "version": "0.3.0",
   "main": "./dist/lib/index",
   "bugs": {
     "url" : "https://github.com/cagerton/nail-salon/issues"
   },
   "files": [
-    "dist",
+    "dist/lib",
+    "dist/wasm",
     "wasm_dist",
     "lib",
     "./tsconfig.json",
@@ -27,16 +28,17 @@
   },
   "types": "./dist/lib/index.d.ts",
   "devDependencies": {
-    "@types/node": "^12.20.42",
-    "ts-node": "^10.4.0",
-    "typescript": "^4.5.5"
+    "@types/node": "^22",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "source-map-support": "^0.5.21",
-    "tslib": "^2.3.1"
+    "tslib": "^2.8.1"
   },
   "scripts": {
     "build": "./build.sh",
-    "bench": "node -r ts-node/register/transpile-only bench/bench.ts"
+    "bench": "node dist/bench/bench.js"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

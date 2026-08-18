@@ -28,14 +28,14 @@ export enum OutputFormat {
   PNG = 'PNG',
 
   /**
-   * Uses the PNG encoder if the input was a PNG. Otherwise uses a JPEG encoder.
+   * Uses the PNG encoder if the input was a PNG, otherwise uses a JPEG encoder.
    */
   Auto = 'Auto',
 }
 
 export interface ResizeRequest {
   resize_op: ResizeOp;
-  input: ArrayBufferLike;
+  input: ArrayBufferLike | Uint8Array;
   target_w: number;
   target_h: number;
   down_only: boolean;
@@ -44,10 +44,12 @@ export interface ResizeRequest {
   output_format: OutputFormat;
   jpeg_quality: number;
   support_animation: boolean;
+  max_image_h?: number;
+  max_image_w?: number;
 }
 
 export interface ResizeResult {
-  output: ArrayBufferLike;
+  output: Uint8Array;
   format: OutputFormat;
   version: string;
   w: number;
@@ -69,6 +71,8 @@ export const defaultOptions = Object.freeze({
     resize_op: ResizeOp.Fit,
     output_format: OutputFormat.Auto,
     support_animation: false,
+    max_image_w: 20001,
+    max_image_h: 20001,
   }
 );
 
@@ -81,6 +85,7 @@ export interface WorkerResult {
   taskId: number,
   res?: ResizeResult,
   err?: Error,
+  fatal?: boolean,
 }
 
 /**
@@ -109,4 +114,21 @@ export function simplifyError(msg: string): string | undefined {
 
   if (msg.match(/ImageError.*kind: UnexpectedEof/))
     return 'Unexpected end of file';
+}
+
+interface ModernArrayBuffer extends ArrayBuffer {
+  detached: boolean;
+}
+
+function isModernArrayBuffer(b: unknown) {
+  if (b instanceof ArrayBuffer && 'detached' in ArrayBuffer.prototype) {
+    return b as ModernArrayBuffer;
+  }
+}
+
+export function isDetached(input: ArrayBufferLike | Uint8Array) {
+  if (input instanceof ArrayBuffer && 'detached' in ArrayBuffer.prototype)
+    return isModernArrayBuffer(input)?.detached;
+  if (input instanceof Uint8Array)
+    return isDetached(input.buffer);
 }
