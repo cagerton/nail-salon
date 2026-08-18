@@ -171,7 +171,7 @@ pub fn resize_animation(request: ResizeRequest) -> Result<ResizeResult, MultiErr
     };
 
     let out_size = scale_point(ratio, orig_size);
-    
+
     // Keep at least 1 pixel:
     let out_size = (out_size.0.max(1), out_size.1.max(1));
 
