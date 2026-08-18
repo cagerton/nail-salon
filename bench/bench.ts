@@ -57,7 +57,7 @@ async function main() {
       .then(raw => {
         const req = {
           ...defaultOptions,
-          input: raw,  // TODO: Investigate extra failures when using raw.buffer vs buffer
+          input: raw,
           target_h: 512,
           target_w: 512,
           resize_op: ResizeOp.Fit,
@@ -65,11 +65,6 @@ async function main() {
         };
         imgStart = performance.now();
 
-        // try {
-        //   return Promise.resolve(nail_salon.convert(req));
-        // } catch (e) {
-        //   return Promise.reject(e);
-        // }
         return worker.convert(req);
       })
       .then(res => {
