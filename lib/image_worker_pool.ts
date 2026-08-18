@@ -64,7 +64,6 @@ export class ImageWorkerPool extends EventEmitter {
               // Reject if the request input is unreadable because the underlying storage was
               // previously transferred to a worker. This might happen if a caller re-tries a
               // request that used the transferBuffer option.
-              // TODO: consider using an internal class hierarchy in a future release.
               task.reject(new Error('Request input is detached (previously transferred)'));
               continue;
             }
