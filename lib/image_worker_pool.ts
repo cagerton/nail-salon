@@ -3,10 +3,10 @@ import {EventEmitter} from 'events';
 import {setTimeout} from "timers";
 import {assertTypeNever, followEvents} from './util';
 import {Worker} from 'worker_threads';
-import type {WorkerRequest, WorkerResult, ResizeResult, ResizeRequest} from './types';
+import {WorkerRequest, WorkerResult, ResizeResult, ResizeRequest, isDetached} from './types';
+import {Transferable} from "node:worker_threads";
 
 type Timeout = ReturnType<typeof setTimeout>;
-
 
 interface Task extends WorkerRequest {
   transferBuffer?: boolean;
@@ -58,19 +58,50 @@ export class ImageWorkerPool extends EventEmitter {
           }
 
           while (this.available.length && this.workQueue.length) {
-            const worker = this.available.pop()!;
             const task = this.workQueue.shift()!;
             const {taskId, req} = task;
+            if (isDetached(req.input)) {
+              // Reject if the request input is unreadable because the underlying storage was
+              // previously transferred to a worker. This might happen if a caller re-tries a
+              // request that used the transferBuffer option.
+              task.reject(new Error('Request input is detached (previously transferred)'));
+              continue;
+            }
 
+            const transferList: Transferable[] = [];
+            if (task.transferBuffer) {
+              const {input} = task.req;
+              if (input instanceof ArrayBuffer) {
+                transferList.push(input);
+              } else if (input instanceof Uint8Array && input.buffer instanceof ArrayBuffer) {
+                if (input.length === input.buffer.byteLength) {
+                  transferList.push(input.buffer);
+                } else {
+                  // Skip transfer for Uint8Array with a buffer of anything other than an exactly sized ArrayBuffer.
+                }
+              } else {
+                task.reject(new Error(`When using transferBuffer, input must be ArrayBuffer or ArrayBuffer-backed Uint8Array (got ${input?.constructor?.name})`));
+                continue;
+              }
+            }
+
+            const worker = this.available.pop()!;
+            try {
+              worker.postMessage({taskId, req}, transferList);
+            } catch (postMsgError) {
+              task.reject(postMsgError instanceof Error ? postMsgError : new Error(String(postMsgError)));
+              this.available.push(worker);
+              this.emit('worker-free');
+              continue;
+            }
             this.taskMap.set(worker, task);
+
             if (Number.isFinite(this.timeLimit))
               this.timers.set(worker, setTimeout(() => {
                 task.reject(new Error(`Task took too long`));
                 this.taskMap.delete(worker);
                 worker.terminate();
               }, this.timeLimit));
-
-            worker.postMessage({taskId, req}, task.transferBuffer ? [req.input] : []);
           }
           break;
 
@@ -82,7 +113,6 @@ export class ImageWorkerPool extends EventEmitter {
 
   protected async runWorker() {
     const worker = new Worker(this.path);
-
     for await (const [name, ...args] of followEvents(worker,'error', 'message', 'online', 'exit')) {
       const task = this.taskMap.get(worker);
       const timer = this.timers.get(worker);
@@ -98,10 +128,13 @@ export class ImageWorkerPool extends EventEmitter {
           break;
 
         case 'message':
-          this.taskMap.delete(worker);
-          assert(task);
-
           const [result] = args as [WorkerResult];
+          if (!task || result.taskId !== task.taskId) {
+            // This could theoretically happen due to a race with the task timeout.
+            break;
+          }
+
+          this.taskMap.delete(worker);
           assert.strictEqual(result.taskId, task.taskId);
           assert(result.err || result.res);
 
@@ -110,17 +143,27 @@ export class ImageWorkerPool extends EventEmitter {
           else
             task.resolve(result.res!);
 
-          this.available.push(worker);
-          this.emit('worker-free');
+          if (result.fatal) {
+            await worker.terminate();
+            break;
+          } else {
+            this.available.push(worker);
+            this.emit('worker-free');
+          }
           break;
 
         case 'error':
           const [err] = args as [Error];
-          if (!task)
-            throw err;
+          if (task) {
+            this.taskMap.delete(worker);
+            task.reject(err);
+          } else {
+            // A worker error without a task is theoretically possible due to a race with the task timeout.
+            // It should be safe to ignore the error since it won't affect a result, and we're terminating the worker anyway.
+          }
 
-          this.taskMap.delete(worker);
-          task.reject(err);
+          const i = this.available.indexOf(worker);
+          if (i >= 0) this.available.splice(i, 1);
 
           await worker.terminate();
           break;

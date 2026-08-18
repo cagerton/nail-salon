@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "inlineSources": true,
+    "sourceMap": true,
+    "noEmit": false,
+    "outDir": "dist",
+    "composite": true
+  },
+  "include": ["bench"],
+  "exclude": ["bench/lcwa_gov_image_data", "bench/out", "bench/bad"],
+  "references": [{
+    "path": "./tsconfig.ci.json"
+  }]
+}

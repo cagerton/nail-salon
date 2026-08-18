@@ -1,4 +1,5 @@
 use image::imageops::FilterType;
+use image::io::Limits;
 
 pub static VERSION: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
@@ -28,6 +29,17 @@ pub struct ResizeRequest {
     pub jpeg_quality: u8,
 
     pub support_animation: bool,
+
+    pub max_image_w: Option<u32>,
+    pub max_image_h: Option<u32>,
+}
+impl ResizeRequest {
+    pub fn limits(&self) -> Limits {
+        let mut lim = Limits::default();
+        lim.max_image_width = self.max_image_w;
+        lim.max_image_height = self.max_image_h;
+        lim
+    }
 }
 
 #[derive(Deserialize, Serialize)]

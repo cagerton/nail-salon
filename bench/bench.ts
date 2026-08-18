@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import {performance} from 'perf_hooks';
 import {EventEmitter, once} from "events";
-import {defaultOptions, ImageWorkerPool} from "../dist/lib";
-import {ResizeOp} from "../dist/lib";
+import {defaultOptions, ImageWorkerPool} from "../lib";
+import {ResizeOp} from "../lib";
 
 function* genFiles(...dirs: string[]) {
   for (const dir of dirs) {
@@ -20,8 +20,9 @@ function* genFiles(...dirs: string[]) {
 
 async function main() {
   const tStart = performance.now();
-  const out_dir = `${__dirname}/out`;
-  const bad_dir = `${__dirname}/bad`;
+  const bench_dir = `${__dirname}/../../bench`;
+  const out_dir = `${bench_dir}/out`;
+  const bad_dir = `${bench_dir}/bad`;
 
   const threads = 8;
   const worker = new ImageWorkerPool(threads, 2000);
@@ -35,7 +36,7 @@ async function main() {
     timing: 0,
   };
 
-  const src_dir = `${__dirname}/lcwa_gov_image_data/data`;
+  const src_dir = `${bench_dir}/lcwa_gov_image_data/data`;
 
   let running = 0;
   const sync = new EventEmitter();
@@ -56,7 +57,7 @@ async function main() {
       .then(raw => {
         const req = {
           ...defaultOptions,
-          input: raw,  // TODO: Investigate extra failures when using raw.buffer vs buffer
+          input: raw,
           target_h: 512,
           target_w: 512,
           resize_op: ResizeOp.Fit,
@@ -64,11 +65,6 @@ async function main() {
         };
         imgStart = performance.now();
 
-        // try {
-        //   return Promise.resolve(nail_salon.convert(req));
-        // } catch (e) {
-        //   return Promise.reject(e);
-        // }
         return worker.convert(req);
       })
       .then(res => {

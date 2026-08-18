@@ -7,10 +7,10 @@
     "forceConsistentCasingInFileNames": true,
     "lib": [
       "webworker",
-      "es2019"
+      "es2023"
     ],
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "node16",
+    "moduleResolution": "node16",
     "noEmit": true,
     "noEmitHelpers": true,
     "noErrorTruncation": false,
@@ -19,6 +19,7 @@
     "skipLibCheck": false,
     "strict": true,
     "target": "es2019",
+    "types": ["node"],
     "typeRoots": [
       "./node_modules/@types"
     ],
@@ -30,6 +31,6 @@
   ],
   "include": ["lib"],
   "references": [
-    { "path": "./tsconfig.wasm.json", "prepend": true }
+    { "path": "./tsconfig.wasm.json"}
   ]
 }

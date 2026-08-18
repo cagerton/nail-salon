@@ -5,6 +5,7 @@ use gif_dispose::Screen;
 use image::imageops::FilterType;
 use image::{GenericImageView, ImageBuffer, Rgba, RgbaImage};
 use num_rational::Ratio;
+use rgb::ComponentBytes;
 use std::io::Read;
 
 pub struct FrameIter<T: Read> {
@@ -75,7 +76,7 @@ impl RenderedFrame {
     }
 
     pub fn scaled(&self, ratio: Ratio<u32>, filter: FilterType) -> RenderedFrame {
-        let orig_dims = (self.rendered.width() as u32, self.rendered.height() as u32);
+        let orig_dims = (self.rendered.width(), self.rendered.height());
         let dims = scale_point(ratio, orig_dims);
 
         // TODO: Consider using a higher bit depth during resize to minimize color distortion,
@@ -114,6 +115,10 @@ impl<T: Read> FrameIter<T> {
     pub fn new(input: T) -> FrameIter<T> {
         let mut gif_opts = gif::DecodeOptions::new();
         gif_opts.set_color_output(gif::ColorOutput::Indexed);
+
+        // TODO: gracefully handle inconsistent frames (eg: frame exceeds screen dims)
+        gif_opts.check_frame_consistency(true);
+
         let decoder = gif_opts.read_info(input).unwrap();
         let screen = gif_dispose::Screen::new_decoder(&decoder);
         FrameIter { screen, decoder }
@@ -125,14 +130,13 @@ impl<T: Read> Iterator for FrameIter<T> {
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(frame) = self.decoder.read_next_frame().unwrap_or(None) {
-            let img = self.screen.blit_frame(frame).unwrap();
-            let pix_buf: Vec<u8> = img.into_iter().flat_map(|pix| pix.iter()).collect();
-            let rendered = ImageBuffer::from_vec(
-                self.screen.pixels.width() as u32,
-                self.screen.pixels.height() as u32,
-                pix_buf,
-            )
-            .unwrap();
+            // TODO: gracefully handle inconsistent frames (eg: frame exceeds screen dims)
+            //       the frame consistency check should handle that for now.
+            self.screen.blit_frame(frame).unwrap();
+
+            let imgref = self.screen.pixels_rgba();
+            let (buf, w, h) = imgref.to_contiguous_buf();
+            let rendered = ImageBuffer::from_raw(w as u32, h as u32, buf.as_bytes().to_vec())?;
 
             Some(RenderedFrame {
                 delay: frame.delay,
@@ -148,7 +152,7 @@ impl<T: Read> Iterator for FrameIter<T> {
 }
 
 /// Resize an animation
-/// Currently only supports Gifs and does not crop images
+/// Currently only supports GIFs and does not crop images
 pub fn resize_animation(request: ResizeRequest) -> Result<ResizeResult, MultiErr> {
     let frames = FrameIter::new(request.input.as_slice());
     let orig_size = frames.dimensions();

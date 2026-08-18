@@ -1,7 +1,8 @@
 import {once} from 'events';
 import assert from 'assert';
 import {Worker} from 'worker_threads';
-import {ResizeRequest, WorkerResult} from './types';
+import {isDetached, ResizeRequest, WorkerResult} from './types';
+import {Transferable} from "node:worker_threads";
 
 
 export class SimpleImageWorker {
@@ -28,7 +29,28 @@ export class SimpleImageWorker {
     this.ensureStarted();
     let thisTask = ++this.taskId;
 
-    const transferList = transferBuffer ? [req.input] : [];
+    if (isDetached(req.input))
+      throw new Error('input is detached');
+
+    const transferList: Transferable[] = [];
+    if (transferBuffer) {
+      const {input} = req;
+      if (input instanceof ArrayBuffer) {
+        transferList.push(input);
+      } else if (input instanceof Uint8Array && input.buffer instanceof ArrayBuffer) {
+        if (input.length === input.buffer.byteLength) {
+          transferList.push(input.buffer);
+        } else {
+          // An Uint8Arrays can be backed by a buffer with a different length + offset; we'll avoid
+          // transferring those to a worker since they can be associated with a range of potential complexities.
+          // console.warn(`Skipping transfer for Uint8Array[${input.length}] with oversized ArrayBuffer[${input.buffer.byteLength}] backing`);
+        }
+      } else {
+        // TODO: Log or silently reject the transfer?
+        throw new Error(`Rejecting transfer request for input...`);
+      }
+    }
+
     this.worker.postMessage({taskId: thisTask, req}, transferList);
 
     const msgP = once(this.worker, 'message') as Promise<[WorkerResult]>;

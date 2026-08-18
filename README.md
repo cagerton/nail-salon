@@ -21,7 +21,7 @@ async function handleImage(original: string) {
     input: fs.readFileSync(original),
     target_h: 256,
     target_w: 256,
-    support_animations: true,
+    support_animation: true,
   });
   const {dir, name} = path.parse(original);
   const destination = `${dir}/${name}_thumb.${details.format.toLocaleLowerCase()}`;
@@ -49,6 +49,13 @@ node -r ts-node/register bench/bench.ts
 ```
 
 ## Changes
+
+### 0.3.0
+* Require NodeJS >= 22, enable simd128
+* Update many rust and nmp deps, including image 0.24
+* Add limits for input image size
+* Fix webp could render as grayscale
+* Fix potential race conditions and other error handling in ImageWorkerPool
 
 ### 0.2.12
 * Update dependencies, including a security update for bumpalo

@@ -9,10 +9,10 @@ macro_rules! error_enum {
           $($var($t),)+
         }
 
-        impl Into<JsValue> for $name {
-            fn into(self) -> JsValue {
-                JsValue::from(format!("{:?}", self))
-            }
+        impl From<$name> for JsValue {
+                fn from(e: $name) -> Self {
+                    JsValue::from(format!("{:?}", e))
+                }
         }
 
         $(
@@ -28,9 +28,11 @@ macro_rules! error_enum {
 error_enum! {
     pub enum MultiErr {
         ImageError(image::error::ImageError),
+        LimitError(image::error::LimitError),
         ExifErr(exif::Error),
         TryFromIntError(std::num::TryFromIntError),
         GifEncodingError(gif::EncodingError),
-        GifDecodingError(gif::DecodingError)
+        GifDecodingError(gif::DecodingError),
+        GifDisposeError(gif_dispose::Error)
     }
 }
